@@ -1,19 +1,19 @@
 # @riverzhou/dsh-searxng
 
-DeepSeek Harness 插件:让 `web_search` 工具**按会话所用的模型自动选择搜索后端**——用本地模型(如 oMLX)时走**自建 SearXNG**,用云端模型(如 DeepSeek)时走 **DeepSeek 云端搜索**。
+DeepSeek Harness 插件:让 `web_search` 工具**按会话所用的模型自动选择搜索后端**——用本地模型(`omlx`、`strata`)时走**自建 SearXNG**,用云端模型(如 DeepSeek)时走 **DeepSeek 云端搜索**。
 
-A DSH plugin that registers a session-aware search provider on the `ctx.web` seam. Each query is routed by the current session's LLM provider: local models (default `omlx`) use a self-hosted [SearXNG](https://github.com/searxng/searxng) instance (JSON API); any other (cloud) model uses DeepSeek search (Messages API + `web_search_20250305` server tool, same credentials channel as the bundled `deepseek-official` provider).
+A DSH plugin that registers a session-aware search provider on the `ctx.web` seam. Each query is routed by the current session's LLM provider: local models (default `omlx`, `strata`) use a self-hosted [SearXNG](https://github.com/searxng/searxng) instance (JSON API); any other (cloud) model uses DeepSeek search (Messages API + `web_search_20250305` server tool, authenticated through the same `ctx.deepseekAuth` service as the bundled DeepSeek providers).
 
-For DSH `>=0.2.2` the provider also reports a picker `title`/`description`, a structural `available()`, and a `ready(llmProvider)` hook: the built-in **Web search and fetch** settings page lists it through `web/listProviders`, and a model step withholds `web_search` when the route's search would have no credential (for example a cloud session without a DeepSeek account or API key) instead of failing on dispatch.
+For DSH `^0.3.0-rc.4` the provider also reports a picker `title`/`description`, a structural `available()`, and a `ready(llmProvider)` hook: the built-in **Web search and fetch** settings page lists it through `web/listProviders`, and a model step withholds `web_search` when the route's search would have no credential (for example a cloud session without a DeepSeek account or API key) instead of failing on dispatch.
 
 ```
 DSH web_search ─▶ ctx.web (searchProvider: searxng)
                   ─▶ dsh-searxng provider(按会话模型路由)
-                     ├─ 本地模型(omlx)    ─▶ SearXNG  GET /search?q=…&format=json
+                     ├─ 本地模型(omlx/strata) ─▶ SearXNG  GET /search?q=…&format=json
                      └─ 云端模型(DeepSeek) ─▶ POST {baseURL}/messages(web_search 原生搜索)
 ```
 
-路由依据是会话当前的 LLM provider(与官方 deepseek provider 读取同一位置:`agents → currentInitiator → session → requestContext → provider`)。没有会话上下文时走云端分支。
+路由依据是会话当前的 LLM provider。DSH 0.3 的 `web_search` 会把模型路由放在 `request.llmProvider` 显式传入,本插件优先读取它;缺少该字段时回退到 initiating Agent 的最新请求上下文(`agents → currentInitiator → session → requestContext → provider`)。没有会话上下文时走云端分支。
 
 ## SearXNG 侧要求(仅本地分支需要)
 
@@ -32,13 +32,13 @@ search:
 
 ## 云端分支的凭据
 
-云端会话(非本地 provider)的 DeepSeek 搜索按以下顺序解析凭据:
+云端会话(非本地 provider)通过 DSH 的 `ctx.deepseekAuth` 鉴权,与官方 DeepSeek 搜索使用同一凭据平面:
 
-1. 会话为 DeepSeek Account 登录时 → 账号 token(`x-dsh-auth-token`);HTTP 401 时自动让该 token 失效(与官方 provider 一致)
-2. 凭据服务中的 `DEEPSEEK_API_KEY`(`credentials.resolve`)
-3. 启动环境快照 / 进程环境中的 `DEEPSEEK_API_KEY`
+1. 路由由 `ctx.deepseekAuth.routeKind(route)` 判定为 `account` 时,优先使用 DeepSeek Account 登录凭据;若搜索端点不属于账号凭据的部署 origin,则回退到 `DEEPSEEK_API_KEY`。
+2. 其他云端路由只使用 `DEEPSEEK_API_KEY`,由 `ctx.deepseekAuth` 统一从 DSH 凭据存储/启动环境解析并生成请求头(同时支持 `x-api-key` 和 `Authorization: Bearer`)。
+3. HTTP 401 且使用的是账号凭据时,调用该授权的 `reject()` 让凭据失效;账号退登时 `revoked` 信号会中止正在进行的搜索。
 
-本地会话(omlx)不经过云端,无需任何 key。`ready()` 的判定与上面同序、只检查配置不发请求。
+本地会话(`omlx`、`strata`)不经过云端,无需任何 key。`ready()` 只通过 `ctx.deepseekAuth.candidates(...).configured()` 检查配置,不发网络请求。
 
 ## 上游引擎与代理(可选)
 
@@ -72,7 +72,7 @@ outgoing:
 
 ## 安装(Windows DSH profile)
 
-> 要求 DSH `>=0.2.2-0`(0.2.2 及以上,含 nightly 的 0.2.2-rc.x;见 `package.json` 的 `engines.dsh`)。0.2.2 起 provider 的 `title`/`description`/`ready` 与官方「网页搜索与获取」选择器才可用。
+> 要求 DSH `^0.3.0-rc.4`(0.3.0-rc.4 至 0.3.x,不含 0.4.0;见 `package.json` 的 `engines.dsh`)。本版本适配 DSH 0.3 的 `request.llmProvider` 与 `ctx.deepseekAuth` 鉴权接口,并从 0.4.0 升级到 0.5.0。
 
 1. 编辑 profile 的 `package.json`(例如 `%USERPROFILE%\.dsh\profiles\desktop\package.json`),在 `dependencies` 加入(把 `<用户名>` 换成你的 GitHub 用户名):
 
@@ -98,7 +98,7 @@ outgoing:
           name: "@riverzhou/dsh-searxng"
           config:
             baseURL: http://192.168.3.198:8888   # SearXNG 所在机器的局域网地址
-            # localProviders: [omlx]            # 可选:哪些会话 provider 算"本地"
+            # localProviders: [omlx, strata]     # 可选:哪些会话 provider 算"本地"
 
     - id: web
       name: "@deepseek-ai/dsh-web"
@@ -114,7 +114,7 @@ outgoing:
 | 字段 | 默认值 | 说明 |
 |---|---|---|
 | `baseURL` | `http://127.0.0.1:8888` | SearXNG 实例地址(本地分支),不需要尾部 `/` |
-| `localProviders` | `["omlx"]` | 会话 LLM provider 名单:名单内 → SearXNG;名单外(云端)→ DeepSeek 搜索。显式设 `[]` 表示没有本地 provider |
+| `localProviders` | `["omlx", "strata"]` | 会话 LLM provider 名单:名单内 → SearXNG;名单外(云端)→ DeepSeek 搜索。显式设 `[]` 表示没有本地 provider |
 
 环境变量(先读启动器快照 `ctx.get("launchEnvironment")`,再回退到进程环境):
 
@@ -123,12 +123,12 @@ outgoing:
 
 ## GUI 设置页
 
-DSH 0.2.2 起有两处设置入口:
+有两处设置入口:
 
-1. **官方「网页搜索与获取」页**(插件 → 内置插件设置 → 网页搜索与获取):搜索提供方下拉里会列出 **SearXNG (by model)**(id `searxng`),选中即把 `web.searchProvider` 指到本插件,无需再手写 `web` 行;选中时还会显示本插件的说明(本地会话走 SearXNG,其余会话走 DeepSeek)。
-2. **插件自带页**(插件 → 内置插件设置 → SearXNG 搜索):
+1. **官方「网页搜索与获取」页**(插件 → 内置插件配置 → 网页搜索与获取):搜索提供方下拉里会列出 **SearXNG (by model)**(id `searxng`),选中即把 `web.searchProvider` 指到本插件,无需再手写 `web` 行;选中时还会显示本插件的说明(本地会话走 SearXNG,其余会话走 DeepSeek)。
+2. **插件自带页**(插件 → 内置插件配置 → SearXNG 搜索):
    - **SearXNG 基础地址**(`baseURL`)— 本地分支查询的实例地址,留空恢复默认
-   - **本地模型会话的提供方**(`localProviders`)— 逗号分隔的 provider id 名单,留空恢复默认(`omlx`)
+   - **本地模型会话的提供方**(`localProviders`)— 逗号分隔的 provider id 名单,留空恢复默认(`omlx`, `strata`)
 
 保存即热生效:provider 每次搜索时读取最新配置,无需重启 DSH。
 
@@ -137,7 +137,7 @@ DSH 0.2.2 起有两处设置入口:
 ## 注意事项
 
 - 云端分支实现的是**旧版 Messages 搜索**(与官方 `deepseek-official` 相同);0.2.2 新增的 DeepSeek Search API(`deepseek-search-api`)是独立 provider,本插件不经过它。若想用新 API,可在「网页搜索与获取」页直接选它,本插件就不再参与。
-- `ready()` 只做配置检查、不发网络请求:云端会话缺账号/Key 时 `web_search` 不会出现在该步的工具列表里;本地会话只要有合法的 SearXNG 地址就算就绪。
+- `ready()` 只做配置检查、不发网络请求:云端会话缺账号/Key 时 `web_search` 不会出现在该步的工具列表里;本地会话(`omlx`、`strata` 或你在 `localProviders` 中额外加入的 id)只要有合法的 SearXNG 地址就算就绪。
 - 云端分支与官方 `deepseek-official` provider 共存:pin 固定到 `searxng` 时,每次搜索由本插件按会话模型内部路由,不会出现"多个可用 provider"的歧义错误。
 - SearXNG 上游引擎的可用性取决于网络;走代理的国际引擎在代理不可用时只会单独失败,不影响直连引擎。
 
