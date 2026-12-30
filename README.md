@@ -4,7 +4,7 @@ DeepSeek Harness 插件:让 `web_search` 工具**按会话所用的模型自动�
 
 A DSH plugin that registers a session-aware search provider on the `ctx.web` seam. Each query is routed by the current session's LLM provider: local models (default `omlx`, `strata`) use a self-hosted [SearXNG](https://github.com/searxng/searxng) instance (JSON API); any other (cloud) model uses DeepSeek search (Messages API + `web_search_20250305` server tool, authenticated through the same `ctx.deepseekAuth` service as the bundled DeepSeek providers).
 
-For DSH `^0.3.0-rc.4` the provider also reports a picker `title`/`description`, a structural `available()`, and a `ready(llmProvider)` hook: the built-in **Web search and fetch** settings page lists it through `web/listProviders`, and a model step withholds `web_search` when the route's search would have no credential (for example a cloud session without a DeepSeek account or API key) instead of failing on dispatch.
+For DSH 0.3 (`^0.3.0-rc.4`) and 0.4 (`^0.4.0-rc.2`) the provider also reports a picker `title`/`description`, a structural `available()`, and a `ready(llmProvider)` hook: the built-in **Web search and fetch** settings page lists it through `web/listProviders`, and a model step withholds `web_search` when the route's search would have no credential (for example a cloud session without a DeepSeek account or API key) instead of failing on dispatch.
 
 ```
 DSH web_search ─▶ ctx.web (searchProvider: searxng)
@@ -13,7 +13,7 @@ DSH web_search ─▶ ctx.web (searchProvider: searxng)
                      └─ 云端模型(DeepSeek) ─▶ POST {baseURL}/messages(web_search 原生搜索)
 ```
 
-路由依据是会话当前的 LLM provider。DSH 0.3 的 `web_search` 会把模型路由放在 `request.llmProvider` 显式传入,本插件优先读取它;缺少该字段时回退到 initiating Agent 的最新请求上下文(`agents → currentInitiator → session → requestContext → provider`)。没有会话上下文时走云端分支。
+路由依据是会话当前的 LLM provider。DSH 0.3/0.4 的 `web_search` 会把模型路由放在 `request.llmProvider` 显式传入,本插件优先读取它;缺少该字段时回退到 initiating Agent 的最新请求上下文(`agents → currentInitiator → session → requestContext → provider`)。没有会话上下文时走云端分支。
 
 ## SearXNG 侧要求(仅本地分支需要)
 
@@ -72,7 +72,7 @@ outgoing:
 
 ## 安装(Windows DSH profile)
 
-> 要求 DSH `^0.3.0-rc.4`(0.3.0-rc.4 至 0.3.x,不含 0.4.0;见 `package.json` 的 `engines.dsh`)。本版本适配 DSH 0.3 的 `request.llmProvider` 与 `ctx.deepseekAuth` 鉴权接口,并从 0.4.0 升级到 0.5.0。
+> 要求 DSH `^0.3.0-rc.4 || ^0.4.0-rc.2`(即 0.3.0-rc.4 至 0.4.x,不含 0.5.0;见 `package.json` 的 `engines.dsh`)。本版本(0.6.0)适配 DSH 0.3 与 0.4:`request.llmProvider`、`ctx.deepseekAuth` 鉴权接口以及 Web/设置页接口在 0.4.0-rc.2 中保持兼容。
 
 1. 编辑 profile 的 `package.json`(例如 `%USERPROFILE%\.dsh\profiles\desktop\package.json`),在 `dependencies` 加入(把 `<用户名>` 换成你的 GitHub 用户名):
 

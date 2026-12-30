@@ -127,13 +127,13 @@ function mockDeepSeekAuth({
   };
 }
 
-test("the package manifest targets the running DSH 0.3 release", async () => {
+test("the package manifest targets the running DSH 0.4 release", async () => {
   const { readFileSync } = await import("node:fs");
   const { version, engines } = JSON.parse(
     readFileSync(new URL("../package.json", import.meta.url), "utf8")
   );
-  assert.equal(version, "0.5.0");
-  assert.equal(engines.dsh, "^0.3.0-rc.4");
+  assert.equal(version, "0.6.0");
+  assert.equal(engines.dsh, "^0.3.0-rc.4 || ^0.4.0-rc.2");
 });
 
 test("omlx and strata are local by default; other routes need DeepSeek auth", async () => {
